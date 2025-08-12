@@ -1,0 +1,90 @@
+services:
+  # Base de datos MySQL
+  mysql:
+    build: ./database
+    container_name: tienda_mysql
+    restart: always
+    environment:
+      MYSQL_DATABASE: tienda_online
+      MYSQL_ROOT_PASSWORD: root123
+      MYSQL_USER: tienda_user
+      MYSQL_PASSWORD: tienda_pass
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./database/logs:/var/log/mysql
+    networks:
+      - tienda_network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-proot123"]
+      timeout: 20s
+      retries: 10
+
+  # Backend API (Node.js + Express)
+  backend:
+    build: ./backend
+    container_name: tienda_backend
+    restart: always
+    environment:
+      - DB_HOST=mysql
+      - DB_PORT=3306
+      - DB_USER=tienda_user
+      - DB_PASSWORD=tienda_pass
+      - DB_NAME=tienda_online
+      - PORT=5000
+      - NODE_ENV=production
+    ports:
+      - "5001:5000"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - tienda_network
+    healthcheck:
+      test: ["CMD", "node", "healthcheck.js"]
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Frontend (React + Nginx)
+  frontend:
+    build: ./frontend
+    container_name: tienda_frontend
+    restart: always
+    ports:
+      - "3000:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - tienda_network
+    environment:
+      - REACT_APP_API_URL=http://localhost:5001
+
+  # Servicio para administración de DB (opcional)
+  phpmyadmin:
+    image: phpmyadmin/phpmyadmin:latest
+    container_name: tienda_phpmyadmin
+    restart: always
+    environment:
+      PMA_HOST: mysql
+      PMA_PORT: 3306
+      PMA_USER: root
+      PMA_PASSWORD: root123
+      MYSQL_ROOT_PASSWORD: root123
+    ports:
+      - "8080:80"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - tienda_network
+
+volumes:
+  mysql_data:
+    driver: local
+
+networks:
+  tienda_network:
+    driver: bridge
